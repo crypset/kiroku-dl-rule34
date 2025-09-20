@@ -1,0 +1,27 @@
+{
+  "name": "kiroku-dl-rule34",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git@github-sora:crypset/kiroku-dl-rule34.git"
+  },
+  "keywords": [
+    "kiroku",
+    "rule34"
+  ],
+  "author": "Seth The White (crypset)",
+  "license": "ISC",
+  "dependencies": {
+    "axios": "^1.12.2",
+    "dotenv": "^17.2.2",
+    "sequelize": "^6.37.7",
+    "sequelize-cli": "^6.6.3",
+    "sqlite3": "^5.1.7"
+  }
+}

@@ -1,3 +1,10 @@
+/downloads/*
+/spam.js
+*.sqlite
+*.sqlite-journal
+/response.json
+/spam.js
+
 # Logs
 logs
 *.log
