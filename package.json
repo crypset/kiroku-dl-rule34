@@ -1,6 +1,6 @@
 {
   "name": "kiroku-dl-rule34",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Rule34 Downloader",
   "type": "module",
   "main": "index.js",

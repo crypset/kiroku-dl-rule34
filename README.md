@@ -5,8 +5,8 @@ A professional Node.js application for downloading images and videos from rule34
 ## Languages / Мови / 言語
 
 - [English](#english) (Current)
-- [Українська](#українська) (Coming Soon)
-- [日本語](#日本語) (Coming Soon)
+- [Українська](#українська) README_UA.md
+- [日本語](#日本語) README_JP(日本語版).md
 
 ---
 
