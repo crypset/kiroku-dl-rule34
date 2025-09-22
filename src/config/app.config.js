@@ -12,3 +12,4 @@ export const USE_DATABASE = config.download.useDatabase ?? false;
 export const SKIP_ERRORS = config.download.skipErrors ?? true;
 export const DOWNLOAD_DIR = config.app.downloadDir ?? "downloads";
 export const SEARCH_LIST = config.searches ?? [];
+export const TAGS_BLACKLIST = config.tags?.blacklist ?? [];

@@ -11,40 +11,53 @@ import {
   DOWNLOAD_DIR,
   DELAY_TIME,
   USE_DATABASE,
+  SKIP_ERRORS,
+  TAGS_BLACKLIST,
 } from "../../config/app.config.js";
 
 export class Rule34API {
   constructor() {
     this.baseUrl = RULE34_BASE_URL;
-    print(`Rule34 API initialized with base URL: ${this.baseUrl}`);
+    this.axiosInstance = this.createAxiosInstance();
+    print(`Rule34 API initialized with base URL: ${this.baseUrl}`, "system");
   }
 
-  /**
-   * Перетворює звичайне посилання з rule34.xxx на API посилання
-   * @param {string} url - URL з сайту rule34.xxx
-   * @returns {string} API URL
-   */
+  createAxiosInstance() {
+    return axios.create({
+      timeout: 30000,
+      headers: {
+        'User-Agent': 'Kiroku-Rule34-Downloader/1.0'
+      }
+    });
+  }
+
   convertToApiUrl(url) {
     try {
       const urlObj = new URL(url);
       const params = new URLSearchParams(urlObj.search);
-
-      const tags = params.get("tags") || "";
+      let tags = params.get("tags") || "";
+      
+      if (TAGS_BLACKLIST && TAGS_BLACKLIST.length > 0) {
+        const blacklistTags = TAGS_BLACKLIST.join(" ");
+        tags = tags ? `${tags} ${blacklistTags}` : blacklistTags;
+      }
 
       const apiUrl = new URL(this.baseUrl);
-      apiUrl.searchParams.set("page", "dapi");
-      apiUrl.searchParams.set("s", "post");
-      apiUrl.searchParams.set("q", "index");
-      apiUrl.searchParams.set("tags", tags);
-      apiUrl.searchParams.set("json", "1");
-      apiUrl.searchParams.set("limit", BASE_POST_LIMIT);
+      const apiParams = {
+        page: "dapi",
+        s: "post", 
+        q: "index",
+        tags,
+        json: "1",
+        limit: BASE_POST_LIMIT
+      };
 
-      if (RULE34_API_KEY) {
-        apiUrl.searchParams.set("api_key", RULE34_API_KEY);
-      }
-      if (USER_ID) {
-        apiUrl.searchParams.set("user_id", USER_ID);
-      }
+      if (RULE34_API_KEY) apiParams.api_key = RULE34_API_KEY;
+      if (USER_ID) apiParams.user_id = USER_ID;
+
+      Object.entries(apiParams).forEach(([key, value]) => {
+        apiUrl.searchParams.set(key, value);
+      });
 
       return apiUrl.toString();
     } catch (error) {
@@ -53,92 +66,41 @@ export class Rule34API {
     }
   }
 
-  /**
-   * Отримує дані з API
-   * @param {string} url - URL з сайту або готовий API URL
-   * @param {Object} options - додаткові параметри
-   * @returns {Promise<Object|null>} Дані з API
-   */
-  async fetchApiData(url) {
+  async fetchApiData(url, page = 0) {
     try {
-      let apiUrl = this.convertToApiUrl(url);
+      const apiUrl = new URL(this.convertToApiUrl(url));
+      if (page > 0) apiUrl.searchParams.set("pid", page);
 
-      print(`Fetching data from: ${apiUrl}`);
-      const response = await axios.get(apiUrl);
-
-      if (typeof response.data === "string") {
-        try {
-          return JSON.parse(response.data);
-        } catch (parseError) {
-          _error("Received non-JSON response from API");
-          return null;
-        }
-      }
-
-      return response.data;
+      print(`Fetching ${page > 0 ? `page ${page}` : 'data'} from API`);
+      
+      const response = await this.axiosInstance.get(apiUrl.toString());
+      const data = typeof response.data === "string" ? JSON.parse(response.data) : response.data;
+      
+      return Array.isArray(data) ? data : [];
     } catch (error) {
       _error(`Error fetching data from Rule34 API: ${error.message}`);
-      return null;
-    }
-  }
-
-  async fetchApiDataWithPage(url, page = 0) {
-    try {
-      let apiUrl = this.convertToApiUrl(url);
-
-      // Додати параметр сторінки
-      const urlObj = new URL(apiUrl);
-      urlObj.searchParams.set("pid", page);
-
-      print(`Fetching page ${page} from: ${urlObj.toString()}`);
-      const response = await axios.get(urlObj.toString());
-
-      if (typeof response.data === "string") {
-        try {
-          return JSON.parse(response.data);
-        } catch (parseError) {
-          _error("Received non-JSON response from API");
-          return null;
-        }
-      }
-
-      return response.data;
-    } catch (error) {
-      _error(`Error fetching data from Rule34 API: ${error.message}`);
-      return null;
+      if (!SKIP_ERRORS) throw error;
+      return [];
     }
   }
 
   async isFileAlreadyDownloaded(post, search) {
     const postId = post.id?.toString();
-    const postHash = post.hash;
+    if (!postId) return false;
 
-    if (!postId) {
-      return false;
-    }
-
-    // Якщо використовується база даних
     if (USE_DATABASE) {
-      const existingFile = await DatabaseService.isFileDownloaded(
-        postId,
-        postHash
-      );
+      const existingFile = await DatabaseService.isFileDownloaded(postId, post.hash);
       if (existingFile) {
-        print(
-          `File already downloaded in search '${existingFile.searchName}': ${existingFile.fileName}`
-        );
+        print(`File already downloaded: ${existingFile.fileName}`);
         return true;
       }
       return false;
     }
 
-    // Якщо база даних вимкнена, перевіряти тільки в поточній папці search
     if (search.skipDownloaded) {
       const extension = this.getFileExtension(post.file_url);
       const fileName = `${postId}${extension}`;
-      const searchDir = path.join(DOWNLOAD_DIR, search.name);
-      const filePath = path.join(searchDir, fileName);
-
+      const filePath = path.join(DOWNLOAD_DIR, search.name, fileName);
       return fs.existsSync(filePath);
     }
 
@@ -146,9 +108,7 @@ export class Rule34API {
   }
 
   async recordDownloadedFile(post, localPath, searchName) {
-    if (!USE_DATABASE) {
-      return;
-    }
+    if (!USE_DATABASE) return;
 
     try {
       const stats = fs.statSync(localPath);
@@ -165,7 +125,7 @@ export class Rule34API {
       };
 
       await DatabaseService.recordDownloadedFile(fileInfo);
-      print(`Recorded to database: ${fileInfo.fileName}`);
+      print(`Recorded to database: ${fileInfo.fileName}`, "info");
     } catch (error) {
       _error(`Error recording file to database: ${error.message}`);
     }
@@ -174,29 +134,28 @@ export class Rule34API {
   ensureDirectoryExists(dirPath) {
     if (!fs.existsSync(dirPath)) {
       fs.mkdirSync(dirPath, { recursive: true });
-      print(`Created directory: ${dirPath}`);
+      print(`Created directory: ${dirPath}`, "system");
     }
   }
 
   getFileExtension(fileUrl) {
     try {
       const url = new URL(fileUrl);
-      const pathname = url.pathname;
-      const extension = path.extname(pathname);
-      return extension || ".jpg";
-    } catch (error) {
+      return path.extname(url.pathname) || ".jpg";
+    } catch {
       return ".jpg";
     }
   }
 
   async downloadFile(fileUrl, filePath) {
     try {
-      print(`Downloading: ${fileUrl}`);
+      print(`Downloading: ${path.basename(filePath)}`, "data");
 
-      const response = await axios({
+      const response = await this.axiosInstance({
         method: "GET",
         url: fileUrl,
         responseType: "stream",
+        timeout: 60000,
       });
 
       const writer = fs.createWriteStream(filePath);
@@ -207,60 +166,57 @@ export class Rule34API {
           print(`Downloaded: ${path.basename(filePath)}`);
           resolve(true);
         });
-        writer.on("error", (error) => {
-          _error(`Download failed: ${error.message}`);
-          reject(error);
-        });
+        writer.on("error", reject);
       });
     } catch (error) {
-      _error(`Error downloading file: ${error.message}`);
+      _error(`Download failed: ${error.message}`);
+      
+      if (fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch {}
+      }
+      
+      if (!SKIP_ERRORS) throw error;
       return false;
     }
   }
 
   async downloadPostsForSearch(search) {
     try {
-      print(`Starting download for search: ${search.name}`);
+      print(`Starting download for search: ${search.name}`, "info");
 
-      // Створити директорію для цього search
       const searchDir = path.join(DOWNLOAD_DIR, search.name);
       this.ensureDirectoryExists(searchDir);
 
       let page = 0;
       let totalDownloaded = 0;
-      let hasMorePages = true;
+      let consecutiveEmptyPages = 0;
 
-      while (hasMorePages) {
-        print(`Processing page ${page} for search: ${search.name}`);
+      while (consecutiveEmptyPages < 2) {
+        print(`Processing page ${page} for search: ${search.name}`, "info");
 
-        // Отримати дані з API для поточної сторінки
-        const posts = await this.fetchApiDataWithPage(search.url, page);
-
-        if (!posts || !Array.isArray(posts) || posts.length === 0) {
-          print(
-            `No more posts found on page ${page} for search: ${search.name}`
-          );
-          hasMorePages = false;
-          break;
+        const posts = await this.fetchApiData(search.url, page);
+        
+        if (!posts.length) {
+          consecutiveEmptyPages++;
+          print(`Empty page ${page} for search: ${search.name}`);
+          page++;
+          continue;
         }
 
-        print(`Found ${posts.length} posts on page ${page} for ${search.name}`);
+        consecutiveEmptyPages = 0;
+        print(`Found ${posts.length} posts on page ${page}`, "info");
 
-        // Завантажити кожен пост на цій сторінці
-        for (let i = 0; i < posts.length; i++) {
-          const post = posts[i];
-
+        let pageDownloaded = 0;
+        
+        for (const post of posts) {
           if (!post.file_url) {
-            _error(`No file_url found for post ID: ${post.id || "unknown"}`);
+            _error(`No file_url for post ID: ${post.id || "unknown"}`);
             continue;
           }
 
-          // Перевірити чи файл вже був завантажений (у будь-якому search)
-          const isAlreadyDownloaded = await this.isFileAlreadyDownloaded(
-            post,
-            search
-          );
-          if (isAlreadyDownloaded) {
+          if (await this.isFileAlreadyDownloaded(post, search)) {
             continue;
           }
 
@@ -268,39 +224,31 @@ export class Rule34API {
           const fileName = `${post.id || post.hash || Date.now()}${extension}`;
           const filePath = path.join(searchDir, fileName);
 
-          // Завантажити файл
           const success = await this.downloadFile(post.file_url, filePath);
 
           if (success) {
             totalDownloaded++;
-            // Записати інформацію про завантажений файл в базу даних
+            pageDownloaded++;
             await this.recordDownloadedFile(post, filePath, search.name);
-          } else {
-            _error(`Failed to download post ID: ${post.id || "unknown"}`);
           }
 
-          // Затримка між завантаженнями
           await sleep(DELAY_TIME);
         }
 
-        // Перевірити чи потрібно продовжувати
+        print(`Page ${page} completed: ${pageDownloaded} new files downloaded`, "success");
+        
         if (posts.length < BASE_POST_LIMIT) {
-          print(
-            `Reached end of results (got ${posts.length} posts, expected ${BASE_POST_LIMIT})`
-          );
-          hasMorePages = false;
-        } else {
-          page++;
+          print(`Reached end of results for search: ${search.name}`, "info");
+          break;
         }
+
+        page++;
       }
 
-      print(
-        `Completed download for search: ${search.name}. Total downloaded: ${totalDownloaded} files`
-      );
+      print(`Completed search: ${search.name}. Total downloaded: ${totalDownloaded} files`, "info");
     } catch (error) {
-      _error(
-        `Error downloading posts for search ${search.name}: ${error.message}`
-      );
+      _error(`Error in search ${search.name}: ${error.message}`);
+      if (!SKIP_ERRORS) throw error;
     }
   }
 }

@@ -1,11 +1,12 @@
 {
   "name": "kiroku-dl-rule34",
   "version": "1.0.0",
-  "description": "",
+  "description": "Rule34 Downloader",
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node index.js"
   },
   "repository": {
     "type": "git",
@@ -19,7 +20,9 @@
   "license": "ISC",
   "dependencies": {
     "axios": "^1.12.2",
+    "chalk": "^5.6.2",
     "dotenv": "^17.2.2",
+    "gradient-string": "^3.0.0",
     "sequelize": "^6.37.7",
     "sequelize-cli": "^6.6.3",
     "sqlite3": "^5.1.7"
